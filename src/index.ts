@@ -17,7 +17,6 @@
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import {
   ENV_BASE_URL,
@@ -27,7 +26,7 @@ import {
   SERVER_VERSION,
 } from "./constants.js";
 import { apiRequest, formatError, loadConfig } from "./services/client.js";
-import { patchTransportSchemaDialect } from "./services/compat.js";
+import { BookStackStdioTransport } from "./services/compat.js";
 import { registerBookResources } from "./resources/books.js";
 import { registerBookTools } from "./tools/books.js";
 import { registerChapterTools } from "./tools/chapters.js";
@@ -93,9 +92,7 @@ async function runStdio(): Promise<void> {
   }
 
   const server = buildServer();
-  // Rewrites the JSON Schema dialect declared on tool schemas; see services/compat.ts.
-  const transport = patchTransportSchemaDialect(new StdioServerTransport());
-  await server.connect(transport);
+  await server.connect(new BookStackStdioTransport());
   console.error(`${SERVER_NAME} v${SERVER_VERSION} running on stdio`);
 }
 

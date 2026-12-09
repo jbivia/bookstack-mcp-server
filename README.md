@@ -337,24 +337,10 @@ Points de conception notables :
 
 ## Compatibilité des clients MCP
 
-Le SDK MCP génère les schémas d'outils avec `zod-to-json-schema`, qui les
-estampille `draft-07`. Certains clients valident avec un Ajv configuré pour
-`2020-12` seulement et refusent tout autre dialecte déclaré :
-
-```
-Tool 'bookstack_list_shelves' has an invalid outputSchema:
-JSON Schema declares an unsupported dialect ("$schema": ".../draft-07/schema#")
-```
-
-Les mots-clés réellement employés ici (`type`, `properties`, `required`,
-`items`, `enum`, `minimum`, `minLength`, `additionalProperties`) ont une
-sémantique identique dans les deux dialectes : seule la déclaration est
-inexacte. `services/compat.ts` la réécrit sur les messages sortants, au niveau
-du transport, ce qui reste indépendant de la façon dont le SDK construit et met
-en cache sa liste d'outils.
-
-C'est un contournement, pas un correctif : à supprimer le jour où le SDK émet
-du 2020-12 nativement.
+Le SDK déclare les schémas d’outils en JSON Schema draft-07. Certains clients
+utilisent Ajv en mode 2020-12. Les deux dialectes interprètent de la même façon
+les mots-clés employés dans nos outils. Lors de `tools/list`, le transport
+annonce donc 2020-12 pour les schémas d’entrée et de sortie concernés.
 
 ## Pistes d'extension
 

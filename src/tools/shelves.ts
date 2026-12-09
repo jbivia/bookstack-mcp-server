@@ -318,20 +318,21 @@ Error handling:
         let removed: number[] = [];
 
         if (args.book_ids !== undefined) {
-          const requested = [...new Set(args.book_ids)];
+          const requested = new Set(args.book_ids);
 
           if (args.books_mode === "replace") {
-            body["books"] = requested;
+            body["books"] = [...requested];
           } else {
             const current = await apiRequest<BookStackShelf>(`/shelves/${args.shelf_id}`);
             previousIds = (current.books ?? []).map((book) => book.id);
 
             if (args.books_mode === "add") {
-              added = requested.filter((id) => !previousIds?.includes(id));
+              const attached = new Set(previousIds);
+              added = [...requested].filter((id) => !attached.has(id));
               body["books"] = [...previousIds, ...added];
             } else {
-              removed = previousIds.filter((id) => requested.includes(id));
-              body["books"] = previousIds.filter((id) => !requested.includes(id));
+              removed = previousIds.filter((id) => requested.has(id));
+              body["books"] = previousIds.filter((id) => !requested.has(id));
             }
           }
         }

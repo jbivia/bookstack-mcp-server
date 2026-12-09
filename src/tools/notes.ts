@@ -158,10 +158,8 @@ Error handling:
     async (args: SaveNoteArgs) => {
       const created: string[] = [];
       try {
-        /* 0. Refuse content that cannot render before creating containers for it. */
         assertNoUnusableImages({ markdown: args.markdown });
 
-        /* 1. Resolve the book. */
         let book = await findNamed<BookStackBook>("books", args.book);
 
         if (!book) {
@@ -181,7 +179,7 @@ Error handling:
           created.push("book");
         }
 
-        /* 2. Resolve the chapter, when one was asked for. */
+        rememberBookSlug(book.id, book.slug);
         let chapter: BookStackChapter | undefined;
         if (args.chapter) {
           chapter = await findNamed<BookStackChapter>("chapters", args.chapter, { book_id: book.id });
@@ -202,7 +200,6 @@ Error handling:
           }
         }
 
-        /* 3. Find an existing page with this title in the destination. */
         const bookId = book.id;
         const chapterId = chapter?.id ?? 0;
         const inDestination = (page: BookStackPage) =>
@@ -214,7 +211,6 @@ Error handling:
 
         const section = args.heading ? `## ${args.heading}\n\n${args.markdown}` : args.markdown;
 
-        /* 4a. Append to the existing page. */
         if (existing) {
           const current = await apiRequest<BookStackPage>(`/pages/${existing.id}`);
           if (!inDestination(current) || current.name.trim().toLowerCase() !== args.title.toLowerCase()) {
@@ -261,7 +257,6 @@ Error handling:
           );
         }
 
-        /* 4b. Or create a new page, minus any heading that just repeats the title. */
         const body = withoutDuplicateTitle({ markdown: section }, args.title).content;
         const page = await apiRequest<BookStackPage>("/pages", {
           method: "POST",
