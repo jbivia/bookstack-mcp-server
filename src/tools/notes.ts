@@ -12,6 +12,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { apiRequest } from "../services/client.js";
+import { MAX_COUNT } from "../constants.js";
 import { fetchList } from "../services/list.js";
 import { summarize } from "../services/entities.js";
 import { buildPageUrl, rememberBookSlug } from "../services/links.js";
@@ -24,6 +25,7 @@ import type { BookStackBook, BookStackChapter, BookStackPage } from "../types.js
 const inputShape = {
   book: z
     .string()
+    .trim()
     .min(1)
     .max(255)
     .describe(
@@ -32,11 +34,12 @@ const inputShape = {
     ),
   chapter: z
     .string()
+    .trim()
     .min(1)
     .max(255)
     .optional()
     .describe("Optional chapter name inside the book. Created if missing."),
-  title: z.string().min(1).max(255).describe("Page title. An existing page with this title is reused."),
+  title: z.string().trim().min(1).max(255).describe("Page title. An existing page with this title is reused."),
   markdown: z
     .string()
     .min(1)
@@ -77,12 +80,29 @@ const outputShape = {
   url: z.string().optional(),
 };
 
-/** Case-insensitive exact-name match, falling back to the first LIKE hit. */
-function pickByName<T extends { name: string }>(candidates: T[], name: string): T | undefined {
-  const wanted = name.trim().toLowerCase();
-  return (
-    candidates.find((candidate) => candidate.name.trim().toLowerCase() === wanted) ?? candidates[0]
-  );
+/** BookStack's name filter uses the database collation. Verify the destination before writing. */
+async function findNamed<T extends { name: string }>(
+  resource: string,
+  name: string,
+  filters: Record<string, number> = {},
+  inScope: (item: T) => boolean = () => true,
+): Promise<T | undefined> {
+  const wanted = name.toLowerCase();
+  let match: T | undefined;
+  let offset = 0;
+  while (true) {
+    const { data, total } = await fetchList<T>(resource, {
+      filters: { ...filters, name }, count: MAX_COUNT, offset, sort: "+id",
+    });
+    for (const item of data) {
+      if (!inScope(item) || item.name.trim().toLowerCase() !== wanted) continue;
+      if (match) throw new Error(`Multiple ${resource} match "${name}". Select the destination by id.`);
+      match = item;
+    }
+    offset += data.length;
+    if (offset >= total) return match;
+    if (!data.length) throw new Error("The BookStack listing changed. Retry the note.");
+  }
 }
 
 export function registerNoteTools(server: McpServer): void {
@@ -142,12 +162,7 @@ Error handling:
         assertNoUnusableImages({ markdown: args.markdown });
 
         /* 1. Resolve the book. */
-        const bookMatches = await fetchList<BookStackBook>("books", {
-          count: 10,
-          offset: 0,
-          filters: { "name:like": `%${args.book}%` },
-        });
-        let book = pickByName(bookMatches.data, args.book);
+        let book = await findNamed<BookStackBook>("books", args.book);
 
         if (!book) {
           if (!args.create_missing) {
@@ -169,12 +184,7 @@ Error handling:
         /* 2. Resolve the chapter, when one was asked for. */
         let chapter: BookStackChapter | undefined;
         if (args.chapter) {
-          const chapterMatches = await fetchList<BookStackChapter>("chapters", {
-            count: 10,
-            offset: 0,
-            filters: { book_id: book.id, "name:like": `%${args.chapter}%` },
-          });
-          chapter = pickByName(chapterMatches.data, args.chapter);
+          chapter = await findNamed<BookStackChapter>("chapters", args.chapter, { book_id: book.id });
 
           if (!chapter) {
             if (!args.create_missing) {
@@ -193,17 +203,13 @@ Error handling:
         }
 
         /* 3. Find an existing page with this title in the destination. */
-        const pageFilters: Record<string, string | number> = { "name:like": args.title };
-        if (chapter) pageFilters["chapter_id"] = chapter.id;
-        else pageFilters["book_id"] = book.id;
-
-        const pageMatches = await fetchList<BookStackPage>("pages", {
-          count: 10,
-          offset: 0,
-          filters: pageFilters,
-        });
-        const existing = pageMatches.data.find(
-          (page) => page.name.trim().toLowerCase() === args.title.trim().toLowerCase(),
+        const bookId = book.id;
+        const chapterId = chapter?.id ?? 0;
+        const inDestination = (page: BookStackPage) =>
+          page.book_id === bookId && (page.chapter_id ?? 0) === chapterId;
+        const existing = await findNamed<BookStackPage>(
+          "pages", args.title, { book_id: bookId, ...(chapter ? { chapter_id: chapter.id } : {}) },
+          inDestination,
         );
 
         const section = args.heading ? `## ${args.heading}\n\n${args.markdown}` : args.markdown;
@@ -211,6 +217,9 @@ Error handling:
         /* 4a. Append to the existing page. */
         if (existing) {
           const current = await apiRequest<BookStackPage>(`/pages/${existing.id}`);
+          if (!inDestination(current) || current.name.trim().toLowerCase() !== args.title.toLowerCase()) {
+            throw new Error("The destination page moved or was renamed. Retry the note.");
+          }
           const currentMarkdown = current.markdown ?? "";
 
           if (currentMarkdown.trim() === "" && (current.html ?? "").trim() !== "") {
