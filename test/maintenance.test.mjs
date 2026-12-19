@@ -19,6 +19,10 @@ test("validates the wiki URL without echoing credentials", () => {
   try {
     assert.throws(loadConfig, (error) =>
       error.message.includes("without credentials") && !error.message.includes("private-value"));
+    for (const suffix of ["?", "#", "?key=private-value", "#private-value"]) {
+      process.env.BOOKSTACK_BASE_URL = valid + suffix;
+      assert.throws(loadConfig, /without credentials/);
+    }
   } finally {
     process.env.BOOKSTACK_BASE_URL = valid;
   }
@@ -74,4 +78,24 @@ test("a book-root note skips same-title pages inside chapters", async (t) => {
   const result = await saveNote(note);
   assert.equal(result.structuredContent.action, "created_page");
   assert.deepEqual(requests, [["GET", "/sub/api/books"], ["GET", "/sub/api/pages"], ["POST", "/sub/api/pages"]]);
+});
+
+
+test("refuses a matching chapter in a different book", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    calls.push([opts.method, url.pathname]);
+    if (url.pathname.endsWith("/books")) return listing([{ id: 4, name: "Team" }]);
+    return listing([{ id: 8, name: "Notes", book_id: 7 }]);
+  });
+  const result = await saveNote({ ...note, chapter: "Notes" });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /No chapter/);
+  assert.deepEqual(calls, [["GET", "/sub/api/books"], ["GET", "/sub/api/chapters"]]);
+});
+
+test("keeps raw network diagnostics out of tool errors", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("test-secret"); });
+  await assert.rejects(apiRequest("/books"), (error) =>
+    error.message.includes("wiki.example.test") && !error.message.includes("test-secret"));
 });

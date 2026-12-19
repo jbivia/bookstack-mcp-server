@@ -65,7 +65,7 @@ export function loadConfig(): BookStackConfig {
 
   const root = URL.parse(rawUrl);
   if (!root || !["http:", "https:"].includes(root.protocol) ||
-      root.username || root.password || root.search || root.hash) {
+      root.username || root.password || /[?#]/.test(root.href)) {
     throw new BookStackError(
       `${ENV_BASE_URL} must be an HTTP(S) wiki URL without credentials, query or fragment.`,
       undefined,
@@ -229,7 +229,7 @@ function translateNetworkError(error: unknown, url: URL): BookStackError {
     );
   }
   return new BookStackError(
-    `Network error contacting ${url.host}: ${cause.message}`,
+    `Network error contacting ${url.host}.`,
     undefined,
     `Verify ${ENV_BASE_URL} and that the wiki is reachable from this machine.`,
   );

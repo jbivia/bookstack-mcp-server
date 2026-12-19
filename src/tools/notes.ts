@@ -182,9 +182,13 @@ Error handling:
         }
 
         /* 2. Resolve the chapter, when one was asked for. */
+        const bookId = book.id;
         let chapter: BookStackChapter | undefined;
         if (args.chapter) {
-          chapter = await findNamed<BookStackChapter>("chapters", args.chapter, { book_id: book.id });
+          chapter = await findNamed<BookStackChapter>(
+            "chapters", args.chapter, { book_id: bookId },
+            (candidate) => candidate.book_id === bookId,
+          );
 
           if (!chapter) {
             if (!args.create_missing) {
@@ -203,7 +207,6 @@ Error handling:
         }
 
         /* 3. Find an existing page with this title in the destination. */
-        const bookId = book.id;
         const chapterId = chapter?.id ?? 0;
         const inDestination = (page: BookStackPage) =>
           page.book_id === bookId && (page.chapter_id ?? 0) === chapterId;
