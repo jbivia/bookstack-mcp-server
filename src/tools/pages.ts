@@ -63,12 +63,6 @@ function toPageSummary(page: BookStackPage): PageSummary {
   };
 }
 
-/**
- * Pick the content field to send to BookStack.
- *
- * @throws BookStackError when neither field is usable, with a hint naming the fix.
- */
-/** Told to the agent whenever a title-duplicating heading was removed for it. */
 const TITLE_STRIPPED_NOTICE =
   "_Note: the body opened with a level-1 heading repeating the page title, which BookStack " +
   "renders on its own. It was removed; start future bodies at heading level 2._";
@@ -100,15 +94,13 @@ function resolveContent(
       "Send only one of them; markdown is preferred for pages written by an agent.",
     );
   }
-  // Validated here rather than at each call site: this is the single funnel
-  // through which every byte of page content passes.
   if (hasMarkdown) {
-    const content = { markdown: markdown as string };
+    const content = { markdown };
     assertNoUnusableImages(content);
     return content;
   }
   if (hasHtml) {
-    const content = { html: html as string };
+    const content = { html };
     assertNoUnusableImages(content);
     return content;
   }

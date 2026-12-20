@@ -314,25 +314,23 @@ Error handling:
         if (args.tags !== undefined) body["tags"] = args.tags;
 
         let previousIds: number[] | undefined;
-        let added: number[] = [];
-        let removed: number[] = [];
-
         if (args.book_ids !== undefined) {
-          const requested = [...new Set(args.book_ids)];
-
-          if (args.books_mode === "replace") {
-            body["books"] = requested;
-          } else {
-            const current = await apiRequest<BookStackShelf>(`/shelves/${args.shelf_id}`);
-            previousIds = (current.books ?? []).map((book) => book.id);
-
-            if (args.books_mode === "add") {
-              added = requested.filter((id) => !previousIds?.includes(id));
-              body["books"] = [...previousIds, ...added];
-            } else {
-              removed = previousIds.filter((id) => requested.includes(id));
-              body["books"] = previousIds.filter((id) => !requested.includes(id));
-            }
+          const current = await apiRequest<BookStackShelf>(`/shelves/${args.shelf_id}`);
+          if (!Array.isArray(current.books)) {
+            throw new Error("Cannot verify current shelf membership. No change was sent.");
+          }
+          previousIds = current.books.map((book) => book.id);
+          const requested = new Set(args.book_ids);
+          switch (args.books_mode) {
+            case "add":
+              body["books"] = [...new Set([...previousIds, ...requested])];
+              break;
+            case "remove":
+              body["books"] = previousIds.filter((id) => !requested.has(id));
+              break;
+            case "replace":
+              body["books"] = [...requested];
+              break;
           }
         }
 
@@ -349,16 +347,21 @@ Error handling:
             ? await apiRequest<BookStackShelf>(`/shelves/${args.shelf_id}`)
             : putResult;
 
+        if (!Array.isArray(updated.books)) {
+          throw new Error("The shelf was updated but its membership could not be verified. Read it again.");
+        }
         const summary = summarizeDescribed(updated, "shelves");
-        const books = (updated.books ?? []).map((book) => ({
+        const books = updated.books.map((book) => ({
           id: book.id,
           name: book.name,
           ...(book.slug ? { slug: book.slug } : {}),
         }));
 
-        if (args.books_mode === "replace" && previousIds === undefined && args.book_ids) {
-          added = args.book_ids;
-        }
+        // Compare the confirmed state with the original, including for a replacement.
+        const before = new Set(previousIds);
+        const after = new Set(books.map((book) => book.id));
+        const added = previousIds ? [...after].filter((id) => !before.has(id)) : [];
+        const removed = [...before].filter((id) => !after.has(id));
 
         const structured = {
           ...summary,

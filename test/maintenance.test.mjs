@@ -73,10 +73,11 @@ test("a book-root note skips same-title pages inside chapters", async (t) => {
     if (opts.method === "GET") return listing([{ id: 1, name: "Agenda", book_id: 4, chapter_id: 12 }]);
     const data = JSON.parse(opts.body);
     assert.deepEqual(data, { name: "Agenda", book_id: 4, markdown: "Meeting notes" });
-    return Response.json({ id: 2, name: data.name, book_id: 4 });
+    return Response.json({ id: 2, name: data.name, book_id: 4, slug: "agenda" });
   });
   const result = await saveNote(note);
   assert.equal(result.structuredContent.action, "created_page");
+  assert.equal(result.structuredContent.url, "https://wiki.example.test/sub/books/team/page/agenda");
   assert.deepEqual(requests, [["GET", "/sub/api/books"], ["GET", "/sub/api/pages"], ["POST", "/sub/api/pages"]]);
 });
 
