@@ -183,7 +183,8 @@ export function registerBookResources(server: McpServer): void {
     async (uri, variables) => {
       const bookId = parseBookId(variables["book_id"], uri);
       try {
-        const exported = await apiRequestText(`/books/${bookId}/export/markdown`);
+        // Keep one extra character so an exact-length export is reported as complete.
+        const exported = await apiRequestText(`/books/${bookId}/export/markdown`, RESOURCE_CHARACTER_LIMIT + 1);
         const { text } = capText(
           exported,
           `Read the remaining pages individually with bookstack_get_page, ` +

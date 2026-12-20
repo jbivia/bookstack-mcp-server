@@ -48,6 +48,9 @@ Trois variables d'environnement :
 | `BOOKSTACK_TOKEN_ID` | `AbCdEf…` | Token ID |
 | `BOOKSTACK_TOKEN_SECRET` | `123456…` | Token Secret |
 
+Utilise l’URL finale du wiki en HTTPS, notamment sur le réseau local.
+Le client refuse les redirections afin de garder le contenu des requêtes sur le wiki configuré.
+
 Test de connectivité avant de brancher quoi que ce soit :
 
 ```bash

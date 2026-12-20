@@ -63,20 +63,17 @@ export function loadConfig(): BookStackConfig {
     );
   }
 
-  const withoutTrailingSlash = rawUrl.replace(/\/+$/, "");
-  const webUrl = withoutTrailingSlash.replace(/\/api$/, "");
-  const apiUrl = `${webUrl}/api`;
-
-  try {
-    // Throws on a malformed URL, e.g. a missing scheme.
-    void new URL(apiUrl);
-  } catch {
+  const root = URL.parse(rawUrl);
+  if (!root || !["http:", "https:"].includes(root.protocol) ||
+      root.username || root.password || /[?#]/.test(root.href)) {
     throw new BookStackError(
-      `${ENV_BASE_URL} is not a valid URL: "${rawUrl}".`,
+      `${ENV_BASE_URL} must be an HTTP(S) wiki URL without credentials, query or fragment.`,
       undefined,
-      `Use an absolute URL including the scheme, e.g. https://wiki.example.com`,
+      "Use the final wiki URL, e.g. https://wiki.example.com.",
     );
   }
+  const webUrl = root.href.replace(/\/+$/, "").replace(/\/api$/, "");
+  const apiUrl = `${webUrl}/api`;
 
   cachedConfig = { apiUrl, webUrl, tokenId, tokenSecret };
   return cachedConfig;
@@ -131,6 +128,7 @@ async function performRequest(
   try {
     response = await fetch(url, {
       method,
+      redirect: "manual",
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -139,6 +137,14 @@ async function performRequest(
     throw translateNetworkError(error, url);
   }
 
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    throw new BookStackError(
+      `BookStack redirected the API request (HTTP ${response.status}).`,
+      response.status,
+      `Set ${ENV_BASE_URL} to the final wiki URL.`,
+    );
+  }
   if (!response.ok) {
     throw await translateHttpError(response);
   }
@@ -174,16 +180,18 @@ export async function apiRequest<T>(
   }
 }
 
-/**
- * Same, for the endpoints that do not answer in JSON.
- *
- * The export routes (`/books/{id}/export/markdown`) return the file itself as
- * `application/octet-stream`, so apiRequest would reject a perfectly good
- * response for failing to parse as JSON.
- */
-export async function apiRequestText(path: string): Promise<string> {
+/** Stop downloading a markdown export once enough UTF-16 characters are available. */
+export async function apiRequestText(path: string, limit: number): Promise<string> {
   const response = await performRequest(path, {}, "*/*");
-  return response.text();
+  if (!response.body) return "";
+
+  let text = "";
+  const chunks = response.body.pipeThrough(new TextDecoderStream());
+  for await (const chunk of chunks) {
+    text += chunk.slice(0, limit - text.length);
+    if (text.length === limit) break;
+  }
+  return text;
 }
 
 function translateNetworkError(error: unknown, url: URL): BookStackError {
@@ -221,7 +229,7 @@ function translateNetworkError(error: unknown, url: URL): BookStackError {
     );
   }
   return new BookStackError(
-    `Network error contacting ${url.host}: ${cause.message}`,
+    `Network error contacting ${url.host}.`,
     undefined,
     `Verify ${ENV_BASE_URL} and that the wiki is reachable from this machine.`,
   );
