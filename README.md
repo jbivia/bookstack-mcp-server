@@ -31,12 +31,16 @@ dédié avec un rôle restreint si tu veux limiter la surface.
 git clone https://github.com/jbivia/bookstack-mcp-server.git
 cd bookstack-mcp-server
 nvm use          # lit .nvmrc -> Node 24
-npm install
+npm ci --ignore-scripts
 npm run build
 ```
 
-**Node 24 LTS requis** (`engines: >=24`). Le code cible ES2024 et s'appuie sur le
+**Node 24 ou plus récent** (`engines: >=24`). Le code cible ES2024 et s'appuie sur le
 `fetch` natif, `AbortSignal.timeout()` et `--env-file-if-exists`.
+
+Pour vérifier la compilation et les outils hors ligne, lance `npm test` après
+l’installation. Les tests simulent les réponses de l’API et démarrent un serveur
+stdio local avec des identifiants fictifs.
 
 ## 3. Configurer et tester
 
@@ -115,7 +119,7 @@ Dans `claude_desktop_config.json` :
 Le chemin doit être absolu, et le serveur tourne sur la machine cliente : il faut
 donc que celle-ci puisse résoudre et joindre l'hôte du wiki (LAN ou VPN).
 
-Si tu utilises `nvm`, `node` doit pointer sur la 24 dans l'environnement qui lance
+Si tu utilises `nvm`, `node` doit pointer vers la version 24 ou une version plus récente dans l'environnement qui lance
 le client MCP. En cas de doute, mets le chemin absolu du binaire
 (`~/.nvm/versions/node/v24.x.y/bin/node`) plutôt que `node`.
 
@@ -151,11 +155,14 @@ npm run inspect
 
 ### `bookstack_save_note`
 
-L'outil pensé pour l'usage « note ça dans le wiki » en cours de session. Il
-résout le book (et le chapitre) **par nom**, les crée si besoin, puis crée la
-page ou **ajoute une section** à la page existante portant ce titre. Aucun
-contenu n'est jamais écrasé : rappeler l'outil avec le même titre empile les
-sections sur une seule page.
+L’outil cherche le livre et le chapitre par nom exact, sans tenir compte de la
+casse. Il ajoute une section à la page du même titre à cet emplacement, ou crée
+la page si elle manque. Sans chapitre, il cherche uniquement à la racine du livre.
+
+Avec `create_missing: false`, le livre et le chapitre doivent déjà exister.
+La création d’une page reste possible. Si plusieurs destinations correspondent,
+l’opération s’arrête. Identifie la bonne page avec `bookstack_list_pages`, puis
+passe son `page_id` à `bookstack_update_page` en mode `append`.
 
 ### Suppression : page seulement, corbeille, titre à confirmer
 
@@ -198,8 +205,9 @@ autres.
 `bookstack_update_shelf` lit donc l'état courant et fusionne :
 `books_mode="add"` (défaut) n'enlève jamais rien, `"remove"` retire uniquement
 les ids nommés, et seul `"replace"` reproduit le comportement brut de l'API. La
-réponse détaille `previous_book_ids`, `added` et `removed` pour que le résultat
-soit vérifiable.
+réponse indique les identifiants précédents dans `previous_book_ids` et les
+différences constatées dans `added` et `removed`. Les listes de différences
+vides sont omises, même en mode `replace`.
 
 ### Markdown attendu, pas d'images
 
@@ -254,11 +262,11 @@ l'autocomplétion et s'attachent comme un fichier.
 | URI | Contenu | Listée ? |
 |---|---|---|
 | `bookstack://book/{book_id}` | Métadonnées + arborescence chapitres/pages, en markdown. Identique à `bookstack_get_book` | oui |
-| `bookstack://book/{book_id}/content` | Le book entier en markdown, via `/api/books/{id}/export/markdown` | non |
+| `bookstack://book/{book_id}/content` | Export Markdown du livre, limité à 100 000 caractères | non |
 
 ```
 @bookstack:bookstack://book/9            le plan du book 9
-@bookstack:bookstack://book/9/content    tout son texte
+@bookstack:bookstack://book/9/content    son export Markdown
 ```
 
 La seconde URI n'est **pas listée** : elle reste découvrable via
@@ -337,30 +345,15 @@ Points de conception notables :
 
 ## Compatibilité des clients MCP
 
-Le SDK MCP génère les schémas d'outils avec `zod-to-json-schema`, qui les
-estampille `draft-07`. Certains clients valident avec un Ajv configuré pour
-`2020-12` seulement et refusent tout autre dialecte déclaré :
-
-```
-Tool 'bookstack_list_shelves' has an invalid outputSchema:
-JSON Schema declares an unsupported dialect ("$schema": ".../draft-07/schema#")
-```
-
-Les mots-clés réellement employés ici (`type`, `properties`, `required`,
-`items`, `enum`, `minimum`, `minLength`, `additionalProperties`) ont une
-sémantique identique dans les deux dialectes : seule la déclaration est
-inexacte. `services/compat.ts` la réécrit sur les messages sortants, au niveau
-du transport, ce qui reste indépendant de la façon dont le SDK construit et met
-en cache sa liste d'outils.
-
-C'est un contournement, pas un correctif : à supprimer le jour où le SDK émet
-du 2020-12 nativement.
+Le SDK déclare les schémas d’outils en JSON Schema draft-07. Certains clients
+utilisent Ajv en mode 2020-12. Les deux dialectes interprètent de la même façon
+les mots-clés employés dans nos outils. Lors de `tools/list`, le transport
+annonce donc 2020-12 pour les schémas d’entrée et de sortie concernés.
 
 ## Pistes d'extension
 
 - Attachments et image gallery (`/api/attachments`, `/api/image-gallery`) pour
   joindre des fichiers aux pages.
-- Export d'un book entier en markdown (`/api/books/{id}/export/markdown`).
 - `bookstack_create_shelf` : volontairement absent, les étagères étant une
   décision d'organisation qui gagne à rester manuelle. Trivial à ajouter si tu
   changes d'avis (`POST /api/shelves`, même corps que l'update).

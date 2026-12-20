@@ -143,7 +143,7 @@ Examples:
     with mode="replace"), or when the page was authored in the WYSIWYG editor
 
 Error handling:
-  - With create_missing=false, a missing book returns an error listing the closest names.
+  - With create_missing=false, a missing book returns an error listing up to 20 available books.
   - Appending to a page with no markdown source returns an error suggesting
     bookstack_update_page with the html argument.`,
       inputSchema: inputShape,
@@ -158,10 +158,8 @@ Error handling:
     async (args: SaveNoteArgs) => {
       const created: string[] = [];
       try {
-        /* 0. Refuse content that cannot render before creating containers for it. */
         assertNoUnusableImages({ markdown: args.markdown });
 
-        /* 1. Resolve the book. */
         let book = await findNamed<BookStackBook>("books", args.book);
 
         if (!book) {
@@ -181,8 +179,8 @@ Error handling:
           created.push("book");
         }
 
-        /* 2. Resolve the chapter, when one was asked for. */
         const bookId = book.id;
+        rememberBookSlug(bookId, book.slug);
         let chapter: BookStackChapter | undefined;
         if (args.chapter) {
           chapter = await findNamed<BookStackChapter>(
@@ -206,7 +204,6 @@ Error handling:
           }
         }
 
-        /* 3. Find an existing page with this title in the destination. */
         const chapterId = chapter?.id ?? 0;
         const inDestination = (page: BookStackPage) =>
           page.book_id === bookId && (page.chapter_id ?? 0) === chapterId;
@@ -217,7 +214,6 @@ Error handling:
 
         const section = args.heading ? `## ${args.heading}\n\n${args.markdown}` : args.markdown;
 
-        /* 4a. Append to the existing page. */
         if (existing) {
           const current = await apiRequest<BookStackPage>(`/pages/${existing.id}`);
           if (!inDestination(current) || current.name.trim().toLowerCase() !== args.title.toLowerCase()) {
@@ -264,7 +260,6 @@ Error handling:
           );
         }
 
-        /* 4b. Or create a new page, minus any heading that just repeats the title. */
         const body = withoutDuplicateTitle({ markdown: section }, args.title).content;
         const page = await apiRequest<BookStackPage>("/pages", {
           method: "POST",

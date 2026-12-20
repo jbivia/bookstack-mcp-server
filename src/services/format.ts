@@ -8,8 +8,6 @@ import { CHARACTER_LIMIT } from "../constants.js";
 import { formatError } from "./client.js";
 import type { BookStackTag } from "../types.js";
 
-export type ResponseFormat = "markdown" | "json";
-
 export interface Paginated<T> {
   total: number;
   count: number;
@@ -156,15 +154,13 @@ export function stripHtml(html: string | undefined): string | undefined {
   return html
     .replace(/<[^>]+>/g, "")
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, body: string) => {
-      if (body.startsWith("#x") || body.startsWith("#X")) {
-        const code = Number.parseInt(body.slice(2), 16);
-        return Number.isNaN(code) ? match : String.fromCodePoint(code);
-      }
       if (body.startsWith("#")) {
-        const code = Number.parseInt(body.slice(1), 10);
-        return Number.isNaN(code) ? match : String.fromCodePoint(code);
+        const hex = body[1]?.toLowerCase() === "x";
+        const code = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : match;
       }
-      return NAMED_ENTITIES[body.toLowerCase()] ?? match;
+      const name = body.toLowerCase();
+      return Object.hasOwn(NAMED_ENTITIES, name) ? NAMED_ENTITIES[name]! : match;
     })
     .replace(/\s+/g, " ")
     .trim();
